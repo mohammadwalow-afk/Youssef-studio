@@ -244,6 +244,10 @@ const STUDIO_JS = [
 "const promptEl=document.getElementById('prompt');",
 "const styleEl=document.getElementById('style');",
 "const detailEl=document.getElementById('detail');",
+"const keyEl=document.getElementById('geminiKey');",
+"const saveKeyBtn=document.getElementById('saveKey');",
+"if(keyEl&&localStorage.getItem('gemini_api_key')){keyEl.value=localStorage.getItem('gemini_api_key');}",
+"if(saveKeyBtn&&keyEl){saveKeyBtn.onclick=function(){localStorage.setItem('gemini_api_key',keyEl.value.trim());saveKeyBtn.textContent='Saved';setTimeout(function(){saveKeyBtn.textContent='Save key';},1500);};}",
 "const PAL={gold:0xc9a24a,blue:0x2f6bff,red:0xd23b2e,green:0x2fae6a,black:0x141414,white:0xf0ede6,purple:0x7b5cff,orange:0xe08a3c,silver:0xd8d8dc};",
 "function pickColor(p){for(const k in PAL){if(p.toLowerCase().indexOf(k)>=0)return PAL[k];}return 0xb9b2a4;}",
 "function build(){",
@@ -300,6 +304,9 @@ const STUDIO = '<section class="section" style="padding-top:44px"><div class="wr
       '<div class="field"><label>Material</label><select id="style" style="width:100%;background:#0e0d10;border:1px solid var(--line);color:var(--text);padding:9px 10px;font-family:inherit;font-size:13px">' +
         '<option value="metal">Metal</option><option value="chrome">Chrome</option><option value="glass">Glass</option><option value="ceramic">Ceramic</option><option value="clay">Clay</option></select></div>' +
       '<div class="field"><label>Detail</label><input id="detail" type="range" min="2" max="6" value="4"></div>' +
+      '<div class="field"><label>Gemini API key</label>' +
+        '<input id="geminiKey" type="text" placeholder="Paste Gemini API key">' +
+        '<button class="btn" id="saveKey" type="button" style="width:100%;justify-content:center;margin-top:8px">Save key</button></div>' +
       '<button class="btn gold" id="gen" style="width:100%;justify-content:center;margin-bottom:8px">Generate</button>' +
       '<button class="btn" id="rand" style="width:100%;justify-content:center;margin-bottom:8px">Surprise me</button>' +
       '<button class="btn" id="glb" style="width:100%;justify-content:center;margin-bottom:8px">Download .glb</button>' +
@@ -360,119 +367,55 @@ const SCULPT_JS = [
 
 const SCULPT = '<section class="section" style="padding-top:44px"><div class="wrap">' +
   '<p class="eyebrow" style="color:var(--gold)">Image to Sculpt</p>' +
-  '<h1 class="display serif" style="font-size:clamp(30px,5vw,50px);margin-bottom:10px">A photo,<em>turned into relief.</em></h1>' +
-  '<p class="lede">Upload an image and it becomes a displaced 3D relief you can rotate, relight and export as a GLB or a turntable video.</p>' +
+  '<h1 class="display serif" style="font-size:clamp(30px,5vw,50px);margin-bottom:10px">Flat image.<em>Raised relief.</em></h1>' +
+  '<p class="lede">Upload a photo or illustration and displace a 3D mesh from its luminance: orbit it, tune relief depth, export a GLB, or record a 360&deg; turntable video.</p>' +
   '<div class="studio">' +
     '<div class="panel"><h4>Source</h4>' +
-      '<div class="field"><label>Image</label><input id="file" type="file" accept="image/*" style="width:100%;font-size:12px;color:var(--muted)"></div>' +
-      '<div class="field"><label>Relief depth</label><input id="depth" type="range" min="0.05" max="1.2" step="0.05" value="0.45"></div>' +
-      '<button class="btn" id="glb" style="width:100%;justify-content:center;margin-bottom:8px">Download .glb</button>' +
+      '<div class="field"><label>Image file</label><input id="file" type="file" accept="image/*" style="width:100%;color:var(--muted);font-size:12.5px"></div>' +
+      '<div class="field"><label>Relief depth</label><input id="depth" type="range" min="0" max="0.8" step="0.02" value="0.28"></div>' +
+      '<button class="btn gold" id="glb" style="width:100%;justify-content:center;margin-bottom:8px">Download .glb</button>' +
       '<button class="btn" id="vid" style="width:100%;justify-content:center">Record turntable video</button>' +
-      '<p class="hint">Brightness drives displacement. Higher depth means a deeper relief.</p>' +
+      '<p class="hint">Drag to orbit, scroll to zoom. Video exports as .webm.</p>' +
     '</div>' +
-    '<div><div id="stage"><span class="badge">Live 3D</span><div class="hud" id="hud"></div></div>' +
-    '<p class="hint">This is a real geometry displacement from the image, not a ZBrush-style sculpting engine. Nothing is uploaded: the image stays in your browser.</p></div>' +
+    '<div><div id="stage"><span class="badge">Relief 3D</span><div class="hud" id="hud"></div></div>' +
+    '<p class="hint">Luminance maps brightness to Z displacement in your browser.</p></div>' +
   '</div></div></section>' +
   '<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>' +
   '<script type="module" src="/sculpt.js"></script>';
 
-const PAGES = {
-  "/": { t: "Youssef Studio — CGI, 3D Rendering & VFX", a: "home", b: HOME },
-  "/studio": { t: "3D Studio — Youssef Studio", a: "studio", b: STUDIO },
-  "/sculpt": { t: "Image to Sculpt — Youssef Studio", a: "sculpt", b: SCULPT },
-  "/vfx": { t: "VFX Portfolio — Youssef Studio", a: "vfx", b: VFX },
-  "/about": { t: "About — Youssef Studio", a: "about", b: ABOUT },
-  "/hire": { t: "Hire me — Youssef Studio", a: "hire", b: HIRE }
-};
-
-const NOT_FOUND = '<section class="section" style="padding-top:70px"><div class="wrap"><p class="eyebrow">404</p>' +
-  '<h1 class="display serif" style="font-size:48px">Page not found.</h1><div class="btn-row"><a class="btn gold" href="/">Back to home</a></div></div></section>';
-
 const MANIFEST = JSON.stringify({
-  name: "Youssef Studio", short_name: "Youssef", start_url: "/", scope: "/",
-  display: "standalone", background_color: "#0b0a09", theme_color: "#0b0a09",
-  description: "CGI, 3D rendering, VFX and engineering. Includes a live 3D studio.",
-  icons: [
-    { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-    { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-    { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
-  ]
+  name: "YOUSSEF.STUDIO",
+  short_name: "YoussefStudio",
+  start_url: "/",
+  display: "standalone",
+  background_color: "#0b0a09",
+  theme_color: "#0b0a09"
 });
 
-const SW = [
-"const C='ys-v2';",
-"const ASSETS=['/','/studio','/sculpt','/manifest.webmanifest','/icon-192.png','/icon-512.png'];",
-"self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});",
-"self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});",
-"self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;",
-"e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(C).then(c=>c.put(r,cp));return res;}).catch(()=>caches.match(r).then(m=>m||caches.match('/'))));});"
+const SW_JS = [
+  "const CACHE='youssef-studio-v1';",
+  "self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['/','/studio','/sculpt','/vfx','/about','/hire','/lib/three-boot.js','/studio.js','/sculpt.js'])));self.skipWaiting();});",
+  "self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));});"
 ].join("\n");
 
-const CRCT = (function () { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; } return t; })();
-function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRCT[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
-function chunk(type, data) {
-  const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, data.length);
-  const t = new TextEncoder().encode(type);
-  const body = new Uint8Array(t.length + data.length); body.set(t); body.set(data, t.length);
-  const crc = new Uint8Array(4); new DataView(crc.buffer).setUint32(0, crc32(body));
-  const out = new Uint8Array(4 + body.length + 4); out.set(len); out.set(body, 4); out.set(crc, 4 + body.length);
-  return out;
+function resp(body, type = "text/html; charset=utf-8", status = 200) {
+  return new Response(body, { status, headers: { "Content-Type": type } });
 }
-function segDist(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay; const l2 = dx * dx + dy * dy;
-  let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-async function makeIcon(size) {
-  const w = size, h = size;
-  const raw = new Uint8Array((w * 4 + 1) * h);
-  const gold = [201, 162, 74], bg = [11, 10, 9], line = [43, 39, 33];
-  const th = 0.058;
-  for (let y = 0; y < h; y++) {
-    raw[y * (w * 4 + 1)] = 0;
-    for (let x = 0; x < w; x++) {
-      const u = x / w, v = y / h;
-      const d1 = segDist(u, v, 0.30, 0.27, 0.50, 0.52);
-      const d2 = segDist(u, v, 0.70, 0.27, 0.50, 0.52);
-      const d3 = segDist(u, v, 0.50, 0.52, 0.50, 0.75);
-      const inY = Math.min(d1, d2, d3) < th;
-      const edge = Math.min(u, v, 1 - u, 1 - v);
-      const c = inY ? gold : (edge < 0.018 ? line : bg);
-      const o = y * (w * 4 + 1) + 1 + x * 4;
-      raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2]; raw[o + 3] = 255;
-    }
-  }
-  const cs = new CompressionStream("deflate");
-  const writer = cs.writable.getWriter(); writer.write(raw); writer.close();
-  const comp = new Uint8Array(await new Response(cs.readable).arrayBuffer());
-  const ihdr = new Uint8Array(13); const dv = new DataView(ihdr.buffer);
-  dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 6;
-  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const parts = [sig, chunk("IHDR", ihdr), chunk("IDAT", comp), chunk("IEND", new Uint8Array(0))];
-  let total = 0; for (const p of parts) total += p.length;
-  const out = new Uint8Array(total); let off = 0;
-  for (const p of parts) { out.set(p, off); off += p.length; }
-  return out;
-}
-
-const JS_HEADERS = { "content-type": "application/javascript;charset=utf-8", "cache-control": "public, max-age=3600" };
 
 export default {
   async fetch(request) {
-    const url = new URL(request.url);
-    let path = url.pathname;
-    if (path.length > 1) path = path.replace(/\/+$/, "");
-
-    if (path === "/manifest.webmanifest") return new Response(MANIFEST, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=3600" } });
-    if (path === "/sw.js") return new Response(SW, { headers: JS_HEADERS });
-    if (path === "/lib/three-boot.js") return new Response(BOOT_JS, { headers: JS_HEADERS });
-    if (path === "/studio.js") return new Response(STUDIO_JS, { headers: JS_HEADERS });
-    if (path === "/sculpt.js") return new Response(SCULPT_JS, { headers: JS_HEADERS });
-    if (path === "/icon-192.png") return new Response(await makeIcon(192), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
-    if (path === "/icon-512.png") return new Response(await makeIcon(512), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
-
-    const page = PAGES[path];
-    const html = page ? layout(page.t, page.a, page.b) : layout("Not found — Youssef Studio", "", NOT_FOUND);
-    return new Response(html, { status: page ? 200 : 404, headers: { "content-type": "text/html;charset=utf-8", "cache-control": "public, max-age=60" } });
+    const { pathname } = new URL(request.url);
+    if (pathname === "/lib/three-boot.js") return resp(BOOT_JS, "application/javascript; charset=utf-8");
+    if (pathname === "/studio.js") return resp(STUDIO_JS, "application/javascript; charset=utf-8");
+    if (pathname === "/sculpt.js") return resp(SCULPT_JS, "application/javascript; charset=utf-8");
+    if (pathname === "/manifest.webmanifest") return resp(MANIFEST, "application/manifest+json; charset=utf-8");
+    if (pathname === "/sw.js") return resp(SW_JS, "application/javascript; charset=utf-8");
+    if (pathname === "/studio") return resp(layout("3D Studio — YOUSSEF.STUDIO", "studio", STUDIO));
+    if (pathname === "/sculpt") return resp(layout("Image to Sculpt — YOUSSEF.STUDIO", "sculpt", SCULPT));
+    if (pathname === "/vfx") return resp(layout("VFX — YOUSSEF.STUDIO", "vfx", VFX));
+    if (pathname === "/about") return resp(layout("About — YOUSSEF.STUDIO", "about", ABOUT));
+    if (pathname === "/hire") return resp(layout("Hire Me — YOUSSEF.STUDIO", "hire", HIRE));
+    if (pathname === "/") return resp(layout("YOUSSEF.STUDIO", "home", HOME));
+    return resp(layout("Not Found — YOUSSEF.STUDIO", "", '<section class="section"><div class="wrap"><h1 class="display serif">404</h1><p class="lede">Page not found.</p><a class="btn" href="/">Back home</a></div></section>'), "text/html; charset=utf-8", 404);
   }
 };
