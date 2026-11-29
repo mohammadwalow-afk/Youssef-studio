@@ -95,12 +95,25 @@
     .badge{position:absolute;right:12px;top:12px;font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;padding:5px 9px;border:1px solid var(--line);background:rgba(11,10,9,.8);color:var(--muted)}
     .hint{font-size:11.5px;color:#6d675e;margin:10px 0 0}
     .status{font-size:11.5px;color:var(--gold2);margin:8px 0 0;min-height:18px}
+    .chat-box{margin-top:20px;border:1px solid var(--line);background:var(--panel);padding:18px}
+    .chat-log{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:#0b0a0c;border:1px solid var(--line);margin-bottom:12px}
+    .msg{padding:10px 12px;border:1px solid var(--line);font-size:13px;line-height:1.5;max-width:88%}
+    .msg.user{align-self:flex-end;background:#1d1912;border-color:var(--gold);color:var(--text)}
+    .msg.bot{align-self:flex-start;background:#131214;color:var(--muted)}
+    .msg.bot b{color:var(--gold2)}
+    .chat-form{display:flex;gap:10px;align-items:flex-end}
+    .chat-form textarea{min-height:46px;flex:1}
+    .img-preview{margin-top:16px;padding:14px;border:1px solid var(--line);background:#0b0a0c;display:none}
+    .img-preview.show{display:block}
+    .img-preview img{max-width:100%;max-height:360px;display:block;border:1px solid var(--line);margin-bottom:12px}
     .view{display:none}
     .view.active{display:block}
     @media(max-width:900px){
       .split,.grid3,.grid2,.foot-grid,.studio{grid-template-columns:1fr}
       .nav-links{display:none}
       .mobile-bar{display:flex}
+      .chat-form{flex-direction:column;align-items:stretch}
+      .msg{max-width:100%}
     }
   </style>
 </head>
@@ -259,6 +272,25 @@
             <div>
               <div id="studioStage" class="stage"><span class="badge">Live 3D</span><div class="hud" id="studioHud"></div></div>
               <p class="hint">Uses Gemini when a key is saved to tune form, color, material, and detail; falls back smoothly to local generation if no key is provided.</p>
+
+              <div class="chat-box">
+                <h4>Gemini Studio Chat &middot; 3D Controls &amp; Image Requests</h4>
+                <div class="chat-log" id="chatLog">
+                  <div class="msg bot"><b>Gemini Studio:</b> Ask me to create or modify any 3D element (color, material, detail, form) or ask me to generate an image.</div>
+                </div>
+                <div class="chat-form">
+                  <textarea id="chatInput" rows="2" placeholder="Example: Create an image of a golden sculpture, or change the 3D mesh to blue glass with high detail..."></textarea>
+                  <button class="btn gold" id="chatSend" type="button">Send</button>
+                  <button class="btn" id="chatImgBtn" type="button">Create image</button>
+                </div>
+                <div class="img-preview" id="imgPreviewBox">
+                  <img id="generatedImg" alt="Generated image">
+                  <div style="display:flex;flex-wrap:wrap;gap:10px">
+                    <a class="btn gold" id="downloadImgBtn" download="youssef-studio-image.png">Download image</a>
+                    <button class="btn" id="sendToSculptBtn" type="button">Send to Image to Sculpt</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -658,6 +690,39 @@
       studioHud.innerHTML = '<b>' + Math.round(pos.count) + '</b> verts &middot; <b>' + Math.round(tris) + '</b> tris &middot; <b>' + st + '</b> &middot; seed <b>' + seed.toString(16) + '</b>';
     }
 
+    function applyStudioConfig(cfg, fallbackPrompt) {
+      const validMats = ['metal', 'chrome', 'glass', 'ceramic', 'clay'];
+      if (cfg && typeof cfg.prompt === 'string' && cfg.prompt.trim()) {
+        promptEl.value = cfg.prompt.trim();
+      } else if (fallbackPrompt) {
+        promptEl.value = fallbackPrompt;
+      }
+      if (cfg && validMats.includes(cfg.material)) {
+        styleEl.value = cfg.material;
+      }
+      if (cfg && typeof cfg.detail === 'number') {
+        detailEl.value = String(Math.min(6, Math.max(2, Math.round(cfg.detail))));
+      }
+      const parsedHex = cfg && typeof cfg.hexColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(cfg.hexColor.trim())
+        ? parseInt(cfg.hexColor.trim().slice(1), 16)
+        : pickColor(promptEl.value);
+      const seedVal = cfg && typeof cfg.variation === 'number'
+        ? hash((promptEl.value || '') + '|' + cfg.variation)
+        : hash((promptEl.value || '') + '|' + styleEl.value + '|' + detailEl.value);
+      build(seedVal, parsedHex);
+    }
+
+    async function callGeminiText(apiKey, promptText) {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error((data && data.error && data.error.message) || 'Gemini request failed');
+      return (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || '';
+    }
+
     async function generateWithGeminiOrLocal() {
       const p = (promptEl.value || '').trim() || 'abstract form';
       const apiKey = ((keyEl && keyEl.value) || localStorage.getItem('gemini_api_key') || '').trim();
@@ -670,33 +735,13 @@
       genBtn.disabled = true;
       studioStatus.textContent = 'Calling Gemini...';
       try {
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: 'Given the 3D object prompt "' + p + '", return ONLY a valid JSON object with keys: "material" (one of "metal","chrome","glass","ceramic","clay"), "detail" (integer 2..6), "hexColor" (6-digit hex like "#c9a24a"), and "variation" (integer 1..999999).'
-              }]
-            }]
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error((data && data.error && data.error.message) || 'Gemini request failed');
-        const rawText = (((data.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || '';
+        const rawText = await callGeminiText(
+          apiKey,
+          'Given the 3D object prompt "' + p + '", return ONLY a valid JSON object with keys: "material" (one of "metal","chrome","glass","ceramic","clay"), "detail" (integer 2..6), "hexColor" (6-digit hex like "#c9a24a"), and "variation" (integer 1..999999).'
+        );
         const match = rawText.match(/\{[\s\S]*\}/);
         if (!match) throw new Error('Invalid JSON from Gemini');
-        const cfg = JSON.parse(match[0]);
-        const validMats = ['metal', 'chrome', 'glass', 'ceramic', 'clay'];
-        if (validMats.includes(cfg.material)) styleEl.value = cfg.material;
-        if (typeof cfg.detail === 'number') detailEl.value = String(Math.min(6, Math.max(2, Math.round(cfg.detail))));
-        const parsedHex = typeof cfg.hexColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(cfg.hexColor.trim())
-          ? parseInt(cfg.hexColor.trim().slice(1), 16)
-          : pickColor(p);
-        const seedVal = typeof cfg.variation === 'number'
-          ? hash(p + '|' + cfg.variation)
-          : hash(p + '|' + styleEl.value + '|' + detailEl.value);
-        build(seedVal, parsedHex);
+        applyStudioConfig(JSON.parse(match[0]), p);
         studioStatus.textContent = 'Generated with Gemini.';
       } catch (err) {
         build();
@@ -705,6 +750,165 @@
         genBtn.disabled = false;
       }
     }
+
+    const chatLog = document.getElementById('chatLog');
+    const chatInput = document.getElementById('chatInput');
+    const chatSend = document.getElementById('chatSend');
+    const chatImgBtn = document.getElementById('chatImgBtn');
+    const imgPreviewBox = document.getElementById('imgPreviewBox');
+    const generatedImg = document.getElementById('generatedImg');
+    const downloadImgBtn = document.getElementById('downloadImgBtn');
+    const sendToSculptBtn = document.getElementById('sendToSculptBtn');
+    const chatHistory = [];
+
+    function appendChat(role, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+      div.innerHTML = (role === 'user' ? '<b>You:</b> ' : '<b>Gemini Studio:</b> ') + text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function renderFallbackCanvasImage(promptText, hexColor) {
+      const c = document.createElement('canvas');
+      c.width = 768;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      const hVal = hash(promptText);
+      const r = rng(hVal);
+      const baseColor = /^#[0-9a-fA-F]{6}$/.test(hexColor || '') ? hexColor : '#c9a24a';
+      const grad = ctx.createRadialGradient(384, 256, 30, 384, 256, 360);
+      grad.addColorStop(0, baseColor);
+      grad.addColorStop(0.55, '#262118');
+      grad.addColorStop(1, '#0b0a09');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 768, 512);
+      for (let i = 0; i < 18; i++) {
+        ctx.beginPath();
+        ctx.arc(160 + r() * 448, 110 + r() * 292, 18 + r() * 85, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(230,207,154,' + (0.08 + r() * 0.22).toFixed(2) + ')';
+        ctx.lineWidth = 1.5 + r() * 2.5;
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(240,237,230,0.88)';
+      ctx.font = '600 20px Inter, sans-serif';
+      ctx.fillText(promptText.slice(0, 72), 32, 468);
+      return c.toDataURL('image/png');
+    }
+
+    function showGeneratedImage(dataUrl) {
+      generatedImg.src = dataUrl;
+      downloadImgBtn.href = dataUrl;
+      imgPreviewBox.classList.add('show');
+    }
+
+    async function handleImageRequest(rawPrompt) {
+      const cleanPrompt = (rawPrompt || '').trim() || 'golden sculpture';
+      const apiKey = ((keyEl && keyEl.value) || localStorage.getItem('gemini_api_key') || '').trim();
+      let usedRemoteImage = false;
+      if (apiKey) {
+        try {
+          const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=' + encodeURIComponent(apiKey), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instances: [{ prompt: cleanPrompt }],
+              parameters: { sampleCount: 1 }
+            })
+          });
+          const data = await res.json();
+          const b64 = (((data.predictions || [])[0] || {}).bytesBase64Encoded) || '';
+          if (res.ok && b64) {
+            showGeneratedImage('data:image/png;base64,' + b64);
+            usedRemoteImage = true;
+          }
+        } catch (_) {}
+      }
+      if (!usedRemoteImage) {
+        const fallbackUrl = renderFallbackCanvasImage(cleanPrompt, '#c9a24a');
+        showGeneratedImage(fallbackUrl);
+      }
+      return usedRemoteImage
+        ? 'Generated image via Imagen for: "' + cleanPrompt + '". You can download it or send it to Image to Sculpt.'
+        : 'Created an artwork preview in the browser for: "' + cleanPrompt + '". You can download it or send it directly to Image to Sculpt.';
+    }
+
+    async function handleChatSend(forceImageMode) {
+      const text = (chatInput.value || '').trim();
+      if (!text) return;
+      chatInput.value = '';
+      appendChat('user', text);
+      chatHistory.push({ role: 'user', text });
+
+      const wantsImage = Boolean(forceImageMode) || /\b(image|photo|picture|draw|render|illustration|صورة|ارسم|رسم)\b/i.test(text);
+      chatSend.disabled = true;
+      chatImgBtn.disabled = true;
+
+      try {
+        if (wantsImage) {
+          const reply = await handleImageRequest(text);
+          appendChat('bot', reply);
+          chatHistory.push({ role: 'bot', text: reply });
+          return;
+        }
+
+        const apiKey = ((keyEl && keyEl.value) || localStorage.getItem('gemini_api_key') || '').trim();
+        if (!apiKey) {
+          applyStudioConfig({ prompt: text, variation: hash(text) }, text);
+          const reply = 'No Gemini key saved, so I updated the 3D mesh locally for "' + text + '". Save a Gemini key to enable full conversational replies.';
+          appendChat('bot', reply);
+          studioStatus.textContent = 'Updated 3D scene locally.';
+          return;
+        }
+
+        const transcript = chatHistory.slice(-6).map(m => (m.role === 'user' ? 'User' : 'Assistant') + ': ' + m.text).join('\n');
+        const instruction = [
+          'You are the assistant inside YOUSSEF.STUDIO 3D Studio.',
+          'Current 3D state: prompt="' + promptEl.value + '", material="' + styleEl.value + '", detail=' + detailEl.value + '.',
+          'Recent chat:\n' + transcript,
+          'Return ONLY a single valid JSON object with keys:',
+          '"reply": short helpful response in the same language as the user,',
+          '"update3d": boolean (true if the user wants to create or modify the 3D object/scene),',
+          '"prompt": updated 3D prompt string,',
+          '"material": one of "metal","chrome","glass","ceramic","clay",',
+          '"detail": integer 2..6,',
+          '"hexColor": 6-digit hex like "#c9a24a",',
+          '"variation": integer 1..999999.'
+        ].join('\n');
+
+        const rawText = await callGeminiText(apiKey, instruction);
+        const match = rawText.match(/\{[\s\S]*\}/);
+        if (!match) {
+          appendChat('bot', rawText || 'Done.');
+          return;
+        }
+        const parsed = JSON.parse(match[0]);
+        const botReply = typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : 'Updated studio parameters.';
+        if (parsed.update3d) {
+          applyStudioConfig(parsed, parsed.prompt || text);
+          studioStatus.textContent = 'Updated 3D scene via Gemini chat.';
+        }
+        appendChat('bot', botReply);
+        chatHistory.push({ role: 'bot', text: botReply });
+      } catch (err) {
+        applyStudioConfig({ prompt: text, variation: hash(text) }, text);
+        const errReply = 'Used local 3D update due to API notice: ' + err.message;
+        appendChat('bot', errReply);
+        studioStatus.textContent = errReply;
+      } finally {
+        chatSend.disabled = false;
+        chatImgBtn.disabled = false;
+      }
+    }
+
+    chatSend.onclick = () => handleChatSend(false);
+    chatImgBtn.onclick = () => handleChatSend(true);
+    chatInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleChatSend(false);
+      }
+    });
 
     document.getElementById('gen').onclick = generateWithGeminiOrLocal;
     document.getElementById('rand').onclick = () => {
@@ -762,6 +966,17 @@
       const tris = g.index ? g.index.count / 3 : pos.count / 3;
       sculptHud.innerHTML = '<b>' + Math.round(pos.count) + '</b> verts &middot; <b>' + Math.round(tris) + '</b> tris &middot; relief <b>' + d.toFixed(2) + '</b>';
     }
+
+    sendToSculptBtn.onclick = () => {
+      if (!generatedImg.src) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        sculpt(img);
+        setRoute('sculpt');
+      };
+      img.src = generatedImg.src;
+    };
 
     document.getElementById('sculptFile').addEventListener('change', e => {
       const f = e.target.files && e.target.files[0];
