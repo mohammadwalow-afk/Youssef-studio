@@ -1,4 +1,4 @@
-const CACHE_NAME = 'youssef-studio-gh-v1';
+const CACHE_NAME = 'youssef-studio-gh-v2';
 const ASSETS = [
   './',
   './index.html',
