@@ -5,5 +5,12 @@
   "scope": "./",
   "display": "standalone",
   "background_color": "#0b0a09",
-  "theme_color": "#0b0a09"
+  "theme_color": "#0b0a09",
+  "icons": [
+    {
+      "src": "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/1f3a8.png",
+      "sizes": "72x72",
+      "type": "image/png"
+    }
+  ]
 }
